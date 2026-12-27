@@ -1,4 +1,3 @@
-
 import os
 from pathlib import Path
 
@@ -9,7 +8,18 @@ from dotenv import load_dotenv
 from database import init_db, get_cases, get_case, update_status
 from agent import run_agent
 
+# Load local environment variables
 load_dotenv(Path(__file__).with_name(".env"))
+
+# Read API key locally or from Streamlit Cloud Secrets
+api_key = os.getenv("GOOGLE_API_KEY")
+
+if not api_key:
+    try:
+        api_key = st.secrets.get("GOOGLE_API_KEY")
+    except Exception:
+        api_key = None
+
 
 st.set_page_config(
     page_title="CIVICLENS AI | Smart Civic Governance",
@@ -19,6 +29,7 @@ st.set_page_config(
 )
 
 init_db()
+
 
 # ---------------- DESIGN SYSTEM ----------------
 
@@ -165,7 +176,6 @@ div[data-testid="stDataFrame"] {
     font-size: 12px;
     padding: 30px 0 5px;
 }
-
 </style>
 """, unsafe_allow_html=True)
 
@@ -219,8 +229,11 @@ report_tab, dashboard_tab, about_tab = st.tabs([
 
 with report_tab:
 
-    st.markdown('<div class="section-heading">Submit a Civic Report</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-heading">Submit a Civic Report</div>',
+        unsafe_allow_html=True
+    )
+
     st.markdown(
         '<div class="section-subtitle">Report infrastructure problems and let our AI agent analyse, classify and route them.</div>',
         unsafe_allow_html=True
@@ -248,7 +261,9 @@ with report_tab:
                 type=["png", "jpg", "jpeg", "webp"]
             )
 
-            st.caption("Provide accurate information to help authorities assess the complaint.")
+            st.caption(
+                "Provide accurate information to help authorities assess the complaint."
+            )
 
             submitted = st.form_submit_button(
                 "✦  Analyse Report & Create Case",
@@ -259,68 +274,92 @@ with report_tab:
     if submitted:
 
         if not description.strip() or not location.strip():
-            st.error("Please provide both the complaint description and location.")
+            st.error(
+                "Please provide both the complaint description and location."
+            )
 
         else:
 
-            with st.spinner("CIVICLENS AI is analysing your complaint..."):
-
-                image_bytes = photo.getvalue() if photo else None
-
-                result = run_agent(
-                    description.strip(),
-                    location.strip(),
-                    image_bytes,
-                    photo.type if photo else None,
-                    os.getenv("GOOGLE_API_KEY"),
-                    photo.name if photo else None
+            if not api_key:
+                st.error(
+                    "Gemini API key not found. Please configure GOOGLE_API_KEY "
+                    "in your local .env file or Streamlit Cloud Secrets."
                 )
+            else:
+                try:
+                    with st.spinner(
+                        "CIVICLENS AI is analysing your complaint..."
+                    ):
 
-            st.success(f"Case successfully created: {result['case_id']}")
+                        image_bytes = photo.getvalue() if photo else None
 
-            st.caption(result["analysis_note"])
+                        result = run_agent(
+                            description.strip(),
+                            location.strip(),
+                            image_bytes,
+                            photo.type if photo else None,
+                            api_key,
+                            photo.name if photo else None
+                        )
 
-            if result["duplicate_of"]:
-                st.warning(
-                    f"Possible duplicate detected. Linked case: {result['duplicate_of']}. "
-                    "Please verify before merging."
-                )
-
-                with st.expander("View similar cases"):
-                    st.dataframe(
-                        pd.DataFrame(result["duplicate_candidates"]),
-                        use_container_width=True,
-                        hide_index=True
+                    st.success(
+                        f"Case successfully created: {result['case_id']}"
                     )
 
-            st.markdown("### AI Assessment")
+                    st.caption(result["analysis_note"])
 
-            c1, c2, c3 = st.columns(3)
+                    if result["duplicate_of"]:
+                        st.warning(
+                            f"Possible duplicate detected. Linked case: "
+                            f"{result['duplicate_of']}. "
+                            "Please verify before merging."
+                        )
 
-            c1.metric("Issue Category", result["category"])
-            c2.metric("Urgency", result["urgency"])
-            c3.metric("Urgency Score", f"{result['urgency_score']}/100")
+                        with st.expander("View similar cases"):
+                            st.dataframe(
+                                pd.DataFrame(result["duplicate_candidates"]),
+                                use_container_width=True,
+                                hide_index=True
+                            )
 
-            with st.container(border=True):
-                st.markdown("#### AI-Generated Summary")
-                st.write(result["summary"])
+                    st.markdown("### AI Assessment")
 
-                st.markdown("#### Responsible Department")
-                st.info(result["department"])
+                    c1, c2, c3 = st.columns(3)
 
-                st.markdown("#### Recommended Action Plan")
-                st.markdown(result["action_plan"])
-
-                if photo:
-                    st.image(
-                        photo,
-                        caption="Citizen-provided supporting photograph",
-                        width=350
+                    c1.metric("Issue Category", result["category"])
+                    c2.metric("Urgency", result["urgency"])
+                    c3.metric(
+                        "Urgency Score",
+                        f"{result['urgency_score']}/100"
                     )
 
-            st.warning(
-                "AI recommendations require verification by an authorised human officer."
-            )
+                    with st.container(border=True):
+
+                        st.markdown("#### AI-Generated Summary")
+                        st.write(result["summary"])
+
+                        st.markdown("#### Responsible Department")
+                        st.info(result["department"])
+
+                        st.markdown("#### Recommended Action Plan")
+                        st.markdown(result["action_plan"])
+
+                        if photo:
+                            st.image(
+                                photo,
+                                caption="Citizen-provided supporting photograph",
+                                width=350
+                            )
+
+                    st.warning(
+                        "AI recommendations require verification by an "
+                        "authorised human officer."
+                    )
+
+                except Exception as e:
+                    st.error(
+                        f"Unable to process the complaint: {e}"
+                    )
 
 
 # =====================================================
@@ -331,8 +370,11 @@ with dashboard_tab:
 
     cases = get_cases()
 
-    st.markdown('<div class="section-heading">Civic Intelligence Dashboard</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-heading">Civic Intelligence Dashboard</div>',
+        unsafe_allow_html=True
+    )
+
     st.markdown(
         '<div class="section-subtitle">Monitor complaints, operational progress and resolution performance.</div>',
         unsafe_allow_html=True
@@ -353,6 +395,7 @@ with dashboard_tab:
     cols = st.columns(4)
 
     for col, (label, value) in zip(cols, metrics):
+
         with col:
             st.markdown(
                 f"""
@@ -371,6 +414,7 @@ with dashboard_tab:
         left, right = st.columns([1, 1])
 
         with left:
+
             st.markdown("#### Case Status Distribution")
 
             status_df = pd.DataFrame({
@@ -384,6 +428,7 @@ with dashboard_tab:
             )
 
         with right:
+
             st.markdown("#### Issue Categories")
 
             category_df = pd.DataFrame(cases)
@@ -448,7 +493,10 @@ with dashboard_tab:
 
             st.write(f"**Issue:** {current['category']}")
             st.write(f"**Location:** {current['location']}")
-            st.write(f"**Urgency:** {current['urgency']} ({current['urgency_score']}/100)")
+            st.write(
+                f"**Urgency:** {current['urgency']} "
+                f"({current['urgency_score']}/100)"
+            )
             st.write(f"**Department:** {current['department']}")
 
             st.write("**Description:**")
@@ -460,7 +508,11 @@ with dashboard_tab:
             st.write("**Recommended Action Plan:**")
             st.markdown(current["action_plan"])
 
-            st.write(f"**Possible Duplicate:** {current['duplicate_of'] or 'None detected'}")
+            st.write(
+                f"**Possible Duplicate:** "
+                f"{current['duplicate_of'] or 'None detected'}"
+            )
+
             st.write(f"**Created:** {current['created_at']}")
             st.write(f"**Last Updated:** {current['updated_at']}")
 
@@ -478,13 +530,17 @@ with dashboard_tab:
 
                 update_status(selected, new_status)
 
-                st.success(f"{selected} updated successfully.")
+                st.success(
+                    f"{selected} updated successfully."
+                )
+
                 st.rerun()
 
     else:
 
         st.info(
-            "No complaints registered yet. Submit your first civic report to activate the dashboard."
+            "No complaints registered yet. Submit your first civic report "
+            "to activate the dashboard."
         )
 
 
@@ -494,8 +550,10 @@ with dashboard_tab:
 
 with about_tab:
 
-    st.markdown('<div class="section-heading">About CIVICLENS AI</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-heading">About CIVICLENS AI</div>',
+        unsafe_allow_html=True
+    )
 
     st.markdown(
         '<div class="section-subtitle">An AI-powered civic infrastructure reporting and accountability platform.</div>',
@@ -505,20 +563,45 @@ with about_tab:
     st.markdown("""
     <div class="info-card">
         <h3>🌐 Our Vision</h3>
-        CIVICLENS AI aims to improve civic service delivery by transforming unstructured
-        citizen complaints into organised, prioritised and trackable cases.
+        CIVICLENS AI aims to improve civic service delivery by transforming
+        unstructured citizen complaints into organised, prioritised and
+        trackable cases.
     </div>
     """, unsafe_allow_html=True)
 
     st.markdown("### ⚙️ Intelligent Agent Workflow")
 
     workflow = [
-        ("01", "Citizen Input", "Accept complaint descriptions and supporting photographs."),
-        ("02", "AI Assessment", "Understand the issue, classify it and estimate urgency."),
-        ("03", "Duplicate Detection", "Identify potentially similar reports already in the system."),
-        ("04", "Department Routing", "Recommend the appropriate department."),
-        ("05", "Action Planning", "Generate a suggested response and action plan."),
-        ("06", "Case Accountability", "Create and track cases through their lifecycle.")
+        (
+            "01",
+            "Citizen Input",
+            "Accept complaint descriptions and supporting photographs."
+        ),
+        (
+            "02",
+            "AI Assessment",
+            "Understand the issue, classify it and estimate urgency."
+        ),
+        (
+            "03",
+            "Duplicate Detection",
+            "Identify potentially similar reports already in the system."
+        ),
+        (
+            "04",
+            "Department Routing",
+            "Recommend the appropriate department."
+        ),
+        (
+            "05",
+            "Action Planning",
+            "Generate a suggested response and action plan."
+        ),
+        (
+            "06",
+            "Case Accountability",
+            "Create and track cases through their lifecycle."
+        )
     ]
 
     for number, heading, detail in workflow:
@@ -527,17 +610,21 @@ with about_tab:
             f"""
             <div class="info-card">
                 <span style="color:#087e8b;font-weight:800;">{number}</span>
-                <strong style="color:#172d46;font-size:16px;"> &nbsp; {heading}</strong>
-                <p style="color:#718096;margin:7px 0 0 35px;">{detail}</p>
+                <strong style="color:#172d46;font-size:16px;">
+                    &nbsp; {heading}
+                </strong>
+                <p style="color:#718096;margin:7px 0 0 35px;">
+                    {detail}
+                </p>
             </div>
             """,
             unsafe_allow_html=True
         )
 
     st.warning(
-        "CIVICLENS AI is a prototype. AI-generated classifications, urgency scores "
-        "and action plans are recommendations, not official government decisions. "
-        "Human verification is essential."
+        "CIVICLENS AI is a prototype. AI-generated classifications, "
+        "urgency scores and action plans are recommendations, not official "
+        "government decisions. Human verification is essential."
     )
 
 
