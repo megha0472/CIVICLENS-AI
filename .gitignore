@@ -1,0 +1,6 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+civic_lens.db
+.streamlit/secrets.toml
